@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define FW_VERSION "0.9.0"
+#define FW_VERSION "0.10.0"
 #define HW_VERSION "nucleo-f401re"
 
 /*
@@ -18,6 +18,7 @@
  *
  * PC -> dispositivo:
  *   CMD {"commandId":..., "type":..., "target":..., "value":..., "requestedByRole":...}
+ *   MODE armed|normal   (modo elegido por el dueno, de la respuesta de telemetria; sin ACK)
  *   o comandos de texto para pruebas manuales (escribir "ayuda").
  */
 

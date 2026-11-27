@@ -498,6 +498,24 @@ async function countPendingCommands(deviceId) {
   return getCommandQueue(deviceId).filter((command) => command.status === "pending").length;
 }
 
+const SYSTEM_MODES = new Set(["normal", "armed"]);
+
+/// Modo que el dueno eligio en la app (`dispositivos/{id}/systemMode`, lo
+/// escribe database_service.dart:actualizarModoArmado). Va en la respuesta de
+/// telemetria para que el dispositivo se ponga al dia aunque haya estado sin
+/// conexion cuando se armo: el dispositivo lo necesita para sus mensajes de
+/// voz y para detectar movimiento estando armado. null si no hay dato.
+async function desiredSystemMode(deviceId) {
+  const db = await getDb();
+  let mode;
+  if (db) {
+    mode = (await db.ref(`dispositivos/${deviceId}/systemMode`).get()).val();
+  } else {
+    mode = (memoryStore.devices.get(deviceId) || {}).systemMode;
+  }
+  return SYSTEM_MODES.has(mode) ? mode : null;
+}
+
 async function nextCommand(deviceId) {
   const db = await getDb();
 
@@ -649,10 +667,12 @@ async function handleApiRequest(req, res) {
         return;
       }
       await saveTelemetry(route.deviceId, body);
+      const desiredMode = await desiredSystemMode(route.deviceId);
       sendJson(res, 200, {
         ok: true,
         serverTime: nowSec(),
         pendingCommands: await countPendingCommands(route.deviceId),
+        ...(desiredMode ? { desiredSystemMode: desiredMode } : {}),
       });
       return;
     }

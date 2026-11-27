@@ -80,9 +80,12 @@ Response:
 {
   "ok": true,
   "serverTime": 1710000001,
-  "pendingCommands": 1
+  "pendingCommands": 1,
+  "desiredSystemMode": "armed"
 }
 ```
+
+`desiredSystemMode` (desde 2026-11-18, opcional): modo que el dueño eligió en la app (`dispositivos/{deviceId}/systemMode`: `armed` o `normal`). Se omite si no hay uno guardado. El dispositivo lo aplica si difiere del suyo (respetando sus reglas locales: no se arma en movimiento) y lo reporta en la siguiente telemetría. Así se pone al día aunque haya estado sin conexión cuando se armó. No es un comando y no lleva ACK. El dispositivo lo necesita para sus mensajes de voz y para detectar movimiento estando armado.
 
 ### GET /api/v1/devices/{deviceId}/commands/next
 

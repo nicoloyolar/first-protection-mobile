@@ -613,10 +613,38 @@ static void handleLocalCommand(const char *line)
     sendTelemetry();
 }
 
+/* MODE armed|normal: modo que el dueno eligio en la app, informado por el
+ * backend en la respuesta de telemetria. No es un comando (no lleva ACK): se
+ * repite hasta que la telemetria muestre que el dispositivo ya esta en ese modo. */
+static void handleDesiredMode(const char *mode)
+{
+    static char lastRejected[FIELD_MAX];
+    CommandResult r = {0};
+
+    if (strcmp(mode, state.armed ? "armed" : "normal") == 0) {
+        lastRejected[0] = '\0';
+        return;
+    }
+    setSystemMode(mode, &r);
+    if (r.errorCode) {
+        /* Llega con cada telemetria: avisar una sola vez por modo pedido. */
+        if (strcmp(lastRejected, mode) != 0) {
+            printf("# Modo %s pedido desde la app, rechazado (%s): %s\r\n", mode, r.errorCode, r.message);
+            snprintf(lastRejected, sizeof lastRejected, "%s", mode);
+        }
+        return;
+    }
+    lastRejected[0] = '\0';
+    printf("# Modo %s aplicado desde la app\r\n", mode);
+    sendTelemetry();
+}
+
 void device_handle_line(const char *line)
 {
     if (strncmp(line, "CMD ", 4) == 0) {
         handleRemoteCommand(line + 4);
+    } else if (strncmp(line, "MODE ", 5) == 0) {
+        handleDesiredMode(line + 5);
     } else {
         handleLocalCommand(line);
     }

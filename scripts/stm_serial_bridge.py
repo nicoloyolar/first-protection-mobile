@@ -90,6 +90,12 @@ class Bridge:
         if response and response.get("pendingCommands"):
             self.next_poll = 0.0
 
+        # Modo que el dueno eligio en la app: se repite hasta que la placa lo aplique.
+        desired_mode = response.get("desiredSystemMode") if response else None
+        if desired_mode in ("armed", "normal") and desired_mode != telemetry.get("systemMode"):
+            print(f"[mode] la app pide {desired_mode}; la placa reporta {telemetry.get('systemMode')}")
+            self.port.write(f"MODE {desired_mode}\r\n".encode("utf-8"))
+
     def send_event(self, event: dict[str, Any]) -> None:
         event["sequence"] = self.next_sequence()
         event["timestamp"] = int(time.time())

@@ -434,6 +434,29 @@ test("telemetria: sin ubicacion (GPS sin primer fix) se acepta", async () => {
   assert.equal(res.status, 200);
 });
 
+test("telemetria: la respuesta informa el modo que eligio el dueno (desiredSystemMode)", async () => {
+  const deviceId = "TEST-MODO-DESEADO";
+  let res = await postTelemetry(deviceId, telemetryPayload({ sequence: 1 }));
+  assert.equal((await res.json()).desiredSystemMode, undefined, "sin modo guardado no se informa nada");
+
+  // Simula lo que escribe la app al armar (database_service.dart:actualizarModoArmado).
+  memoryStore.devices.get(deviceId).systemMode = "armed";
+  res = await postTelemetry(deviceId, telemetryPayload({ sequence: 2 }));
+  assert.equal((await res.json()).desiredSystemMode, "armed");
+
+  // La telemetria no pisa el modo elegido por el dueno, aunque el dispositivo reporte otro.
+  res = await postTelemetry(deviceId, telemetryPayload({ sequence: 3, systemMode: "normal" }));
+  assert.equal((await res.json()).desiredSystemMode, "armed");
+});
+
+test("telemetria: un systemMode desconocido guardado no se informa", async () => {
+  const deviceId = "TEST-MODO-INVALIDO";
+  await postTelemetry(deviceId, telemetryPayload({ sequence: 1 }));
+  memoryStore.devices.get(deviceId).systemMode = "theftConfirmed";
+  const res = await postTelemetry(deviceId, telemetryPayload({ sequence: 2 }));
+  assert.equal((await res.json()).desiredSystemMode, undefined);
+});
+
 test("telemetria: ubicacion con lat pero sin lng se rechaza con 422", async () => {
   const res = await postTelemetry("TEST-UBICACION-INCOMPLETA", telemetryPayload({ location: { lat: -36.8 } }));
   assert.equal(res.status, 422);
