@@ -2,43 +2,53 @@
   "rules": {
     ".read": false,
     ".write": false,
-
     "usuarios": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
         ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
         "mis_vehiculos": {
           "$vehicleId": {
             ".write": "auth != null && (auth.uid === $uid || root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')"
           }
         },
-
         "liveLocation": {
           ".write": "auth != null && auth.uid === $uid && newData.hasChildren(['lat', 'lng', 'timestamp']) && newData.child('lat').isNumber() && newData.child('lng').isNumber()"
+        },
+        "fcmTokens": {
+          "$tokenKey": {
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (newData.child('token').isString() && newData.child('token').val().length > 0 && newData.child('token').val().length < 4096 && newData.child('platform').isString()))"
+          }
         }
+      },
+      ".indexOn": [
+        "role"
+      ]
+    },
+    "notifications_log": {
+      "$deviceId": {
+        ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)"
       }
     },
-
     "vehicles_meta": {
       ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
       "$vehicleId": {
         ".read": "auth != null && data.child('idPropietario').val() === auth.uid",
-
-        ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || newData.child('idPropietario').val() === auth.uid)"
+        ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || ((!data.exists() || data.child('idPropietario').val() === auth.uid) && newData.child('idPropietario').val() === auth.uid))"
       }
     },
-
+    "command_watch": {
+      ".indexOn": [
+        "expiresAt"
+      ]
+    },
     "dispositivos": {
+      ".indexOn": [
+        "systemMode"
+      ],
       ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
       ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
       "$deviceId": {
         ".read": "auth != null && root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid",
-
         "id": {
           ".write": "auth != null && newData.parent().child('idPropietario').val() === auth.uid"
         },
@@ -46,7 +56,7 @@
           ".write": "auth != null && newData.parent().child('idPropietario').val() === auth.uid"
         },
         "idPropietario": {
-          ".write": "auth != null && newData.val() === auth.uid"
+          ".write": "auth != null && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid) && newData.parent().parent().parent().child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid"
         },
         "organizationId": {
           ".write": "auth != null && newData.parent().child('idPropietario').val() === auth.uid"
@@ -101,39 +111,30 @@
         }
       }
     },
-
     "device_commands": {
       "$deviceId": {
         ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)",
-
         ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')",
-
         "$commandId": {
           ".write": "auth != null && !data.exists() && root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid && newData.child('status').val() === 'pending' && newData.hasChildren(['type', 'target', 'value', 'status', 'requestedBy', 'requestedByRole', 'createdAt', 'expiresAt'])"
         }
       }
     },
-
     "device_events": {
       "$deviceId": {
         ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)",
-
         ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')"
       }
     },
-
     "device_telemetry": {
       "$deviceId": {
         ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)",
-
         ".write": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician')"
       }
     },
-
     "eventos": {
       "$deviceId": {
         ".read": "auth != null && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)",
-
         "$eventId": {
           ".write": "auth != null && !data.exists() && (root.child('usuarios/' + auth.uid + '/role').val() === 'admin' || root.child('usuarios/' + auth.uid + '/role').val() === 'operator' || root.child('usuarios/' + auth.uid + '/role').val() === 'technician' || root.child('vehicles_meta/' + $deviceId + '/idPropietario').val() === auth.uid)"
         }

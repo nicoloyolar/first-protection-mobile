@@ -59,6 +59,10 @@ jobs:
       # --project con prefijo "demo-" corre el emulador 100% offline, sin
       # necesitar credenciales reales de GCP ni tocar el proyecto real.
       - run: firebase emulators:exec --project demo-first-protection --only functions,database "node functions/test/emulator-smoke.js"
+      # Notificaciones de seguridad de punta a punta (deviceApi +
+      # notifyClientSecurityEvent + watchdog) y reglas de RTDB por rol.
+      - run: firebase emulators:exec --project demo-first-protection --only functions,database "node functions/test/emulator-notifications-smoke.js"
+      - run: firebase emulators:exec --project demo-first-protection --only database "node functions/test/rules-emulator.js"
 
   flutter-checks:
     name: Flutter - analyze + test

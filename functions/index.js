@@ -2,8 +2,18 @@
 
 const crypto = require("crypto");
 const http = require("http");
+const {
+  classifyClientEvent,
+  classifyDeviceEvent,
+  classifyCommandAck,
+  dispatchSecurityNotification,
+} = require("./notifications");
+const { recordSecurityEvaluation } = require("./security");
+const { watchCommand, runSecurityWatchdog } = require("./watchdog");
 
 let onRequestV2 = null;
+let onValueCreated = null;
+let onSchedule = null;
 let admin = null;
 
 try {
@@ -11,6 +21,8 @@ try {
   // getDb() mas abajo, que usa process.env.K_SERVICE (solo existe en 2a
   // gen) para saber si esta corriendo desplegado de verdad o local.
   onRequestV2 = require("firebase-functions/v2/https").onRequest;
+  onValueCreated = require("firebase-functions/v2/database").onValueCreated;
+  onSchedule = require("firebase-functions/v2/scheduler").onSchedule;
   admin = require("firebase-admin");
 } catch (error) {
   // Local smoke tests can run without loading Firebase tooling.
@@ -36,8 +48,12 @@ const memoryStore = {
   telemetry: new Map(),
   events: new Map(),
   commands: new Map(),
+  // deviceId -> { sequence, timestamp } de la ultima telemetria procesada.
   lastSequence: new Map(),
   commandTimestamps: new Map(),
+  // Notificaciones de seguridad decididas por el backend. Sin DB real (tests
+  // / dev local) es el unico lugar donde quedan, para poder verificarlas.
+  notifications: [],
 };
 
 // Espejo de los enums Dart en device_command_model.dart — mantener
@@ -429,17 +445,36 @@ function buildHeartbeatMetadata(telemetry) {
   return metadata;
 }
 
+/// "Ignorar sequence repetidos" (docs/device-api-contract.md): un reintento
+/// del STM por timeout de red no debe pisar un estado mas nuevo que ya
+/// llego. Pero un `sequence` menor tambien es lo que manda un dispositivo
+/// que se reinicio (corte de energia) o un simulador relanzado: vuelve a 1.
+/// Bug real encontrado el 2026-09-23 — antes se descartaba todo `sequence`
+/// menor, y mientras la instancia siguiera viva el equipo reiniciado quedaba
+/// ignorado (congelado en el mapa, y estando armado disparaba una falsa
+/// alerta de "sin senal"). Se distinguen por el `timestamp` del payload: un
+/// reintento trae el suyo original (no mas nuevo que el ultimo procesado);
+/// un reinicio trae la hora actual. Sin `timestamp` valido se conserva el
+/// criterio antiguo.
+function isDuplicateTelemetry(last, telemetry) {
+  if (!last) return false;
+  const sequence = Number(telemetry.sequence);
+  if (sequence > last.sequence) return false;
+  const timestamp = Number(telemetry.timestamp);
+  if (!Number.isFinite(timestamp) || !Number.isFinite(last.timestamp)) return true;
+  return timestamp <= last.timestamp;
+}
+
 async function saveTelemetry(deviceId, telemetry) {
-  // "Ignorar sequence repetidos" (docs/device-api-contract.md): un reintento
-  // del STM por timeout de red no debe pisar un estado mas nuevo que ya
-  // llego. Se responde 200 igual (idempotente para el dispositivo), pero no
-  // se reprocesa el payload viejo/duplicado.
-  const incomingSequence = Number(telemetry.sequence);
-  const lastSequence = memoryStore.lastSequence.get(deviceId);
-  if (typeof lastSequence === "number" && incomingSequence <= lastSequence) {
+  // Se responde 200 igual (idempotente para el dispositivo), pero no se
+  // reprocesa el payload viejo/duplicado.
+  if (isDuplicateTelemetry(memoryStore.lastSequence.get(deviceId), telemetry)) {
     return;
   }
-  memoryStore.lastSequence.set(deviceId, incomingSequence);
+  memoryStore.lastSequence.set(deviceId, {
+    sequence: Number(telemetry.sequence),
+    timestamp: Number(telemetry.timestamp),
+  });
 
   const state = compatibilityDeviceState(deviceId, telemetry);
   memoryStore.devices.set(deviceId, { ...memoryStore.devices.get(deviceId), ...state });
@@ -449,14 +484,48 @@ async function saveTelemetry(deviceId, telemetry) {
   if (!db) return;
 
   await db.ref().update(buildTelemetryUpdates(deviceId, telemetry, state, Date.now()));
+
+  // Igual que notifySecurity: un fallo aca no debe romper la respuesta al
+  // dispositivo (reintentaria y duplicaria la telemetria). Se espera antes
+  // de responder porque en 2a gen el trabajo posterior no tiene CPU.
+  try {
+    await recordSecurityEvaluation(db, deviceId, telemetry);
+  } catch (error) {
+    console.error(`No se pudo evaluar alertas de seguridad de ${deviceId}`, error);
+  }
+}
+
+/// Un fallo de FCM nunca debe romper la respuesta al dispositivo (el STM
+/// reintentaria y duplicaria el evento): se loguea y se sigue. Se espera el
+/// envio antes de responder porque en Cloud Functions 2a gen el trabajo
+/// posterior a la respuesta no tiene CPU garantizada.
+async function notifySecurity(db, deviceId, notification, source) {
+  if (!notification) return;
+  memoryStore.notifications.push({ deviceId, source, ...notification });
+  if (!db || !admin) return;
+  try {
+    await dispatchSecurityNotification({
+      db,
+      messaging: admin.messaging(),
+      deviceId,
+      notification,
+      source,
+    });
+  } catch (error) {
+    console.error(`No se pudo enviar notificacion ${notification.type} de ${deviceId}`, error);
+  }
 }
 
 async function saveEvent(deviceId, event) {
   pushToMapList(memoryStore.events, deviceId, event);
 
   const db = await getDb();
-  if (!db) return;
-  await db.ref(`device_events/${deviceId}`).push(event);
+  let deviceState = memoryStore.devices.get(deviceId) || null;
+  if (db) {
+    await db.ref(`device_events/${deviceId}`).push(event);
+    deviceState = (await db.ref(`dispositivos/${deviceId}`).get()).val();
+  }
+  await notifySecurity(db, deviceId, classifyDeviceEvent(event, deviceState), "device");
 }
 
 async function createCommand(deviceId, payload) {
@@ -618,6 +687,7 @@ async function ackCommand(deviceId, commandId, ack) {
   if (db) {
     await db.ref().update(updates);
   }
+  await notifySecurity(db, deviceId, classifyCommandAck(command, ack), "commandAck");
 
   return command
     ? { ...command, status: ack.status, executedAt: ack.executedAt || nowSec(), result: ack.result || {}, errorCode: ack.errorCode || null, message: ack.message || "" }
@@ -779,6 +849,7 @@ module.exports = {
   buildTelemetryUpdates,
   compatibilityDeviceState,
   pickPendingCommand,
+  isDuplicateTelemetry,
 };
 
 // IMPORTANTE: esto tiene que ir DESPUES de `module.exports = {...}` de
@@ -806,5 +877,61 @@ if (onRequestV2 && admin) {
       secrets: ["DEVICE_SIM_SECRET"],
     },
     handleApiRequest,
+  );
+}
+
+// Alertas escritas en `eventos/{deviceId}`: el alejamiento que detecta la
+// app, y las que detecta el backend (geocerca/movimiento estando armado en
+// deviceApi, silencio y comandos expirados en el watchdog) — se notifican
+// todas por este mismo trigger de RTDB. `eventos/` es de bajo volumen (no
+// recibe heartbeats), a diferencia de `device_events/`, que por eso se
+// notifica desde deviceApi en vez de con un trigger que correria en cada
+// telemetria.
+if (onValueCreated && admin) {
+  // firebase-functions arma `event.data` (DataSnapshot) ANTES de llamar al
+  // handler y necesita la app por defecto ya inicializada — inicializarla
+  // adentro del handler es tarde ("The default Firebase app does not
+  // exist", visto en el emulador). Solo desplegado/emulador: los tests
+  // locales no deben tocar Firebase.
+  if ((process.env.K_SERVICE || process.env.FUNCTIONS_EMULATOR === "true") && !admin.apps.length) {
+    admin.initializeApp();
+  }
+  module.exports.notifyClientSecurityEvent = onValueCreated(
+    { ref: "/eventos/{deviceId}/{eventId}", retry: false },
+    async (event) => {
+      const evento = event.data.val();
+      const notification = classifyClientEvent(evento);
+      if (!notification) return;
+      const source = evento.actorRole === "system" ? "backend" : "client";
+      await notifySecurity(await getDb(), event.params.deviceId, notification, source);
+    },
+  );
+
+  // Anota cada comando nuevo en `command_watch/` para que el watchdog
+  // detecte los que expiran sin ACK sin leer todo `device_commands/` (ver
+  // watchdog.js). Cubre los comandos que escribe directo la app/panel y los
+  // de POST /commands. Bajo volumen: un disparo por comando.
+  module.exports.watchNewCommand = onValueCreated(
+    { ref: "/device_commands/{deviceId}/{commandId}", retry: false },
+    async (event) => {
+      await watchCommand(await getDb(), event.params.deviceId, event.params.commandId, event.data.val());
+    },
+  );
+}
+
+// Revisiones que dependen de que algo NO llego (dispositivo armado en
+// silencio, comando sin ACK) — ver watchdog.js. Cada minuto es el minimo de
+// Cloud Scheduler; con el timeout de 3 min, la alerta de silencio llega a
+// mas tardar ~4 min despues del ultimo reporte. Costo: ~43 mil
+// ejecuciones/mes, dentro de la capa gratuita.
+if (onSchedule && admin) {
+  module.exports.securityWatchdog = onSchedule(
+    { schedule: "every 1 minutes", retryCount: 0, timeoutSeconds: 50 },
+    async () => {
+      const summary = await runSecurityWatchdog(await getDb());
+      if (summary.silent.length || summary.expiredCommands.length) {
+        console.log("Watchdog", JSON.stringify(summary));
+      }
+    },
   );
 }

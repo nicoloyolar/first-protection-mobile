@@ -5,7 +5,9 @@ import 'package:first_protection/src/apps/admin_web/ui/device_inventory_screen.d
 import 'package:first_protection/core/services/auth_service.dart';
 import 'package:first_protection/core/models/device_command_model.dart';
 import 'package:first_protection/core/services/database_service.dart';
+import 'package:first_protection/core/services/notification_service.dart';
 import 'package:first_protection/core/theme/app_colors.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:first_protection/core/utils/device_command_status_ui.dart';
 import 'package:first_protection/core/utils/device_event_formatter.dart';
 import 'package:first_protection/core/utils/time_ago.dart';
@@ -42,6 +44,11 @@ class _AdminDashboardWebState extends State<AdminDashboardWeb> {
       ..addListener(_handleDashboardChanged)
       ..start();
     _markerIcons.addListener(_handleMarkerIconsChanged);
+
+    // El staff (admin/operator) recibe todas las alertas de seguridad de la
+    // flota también en el navegador (functions/notifications.js).
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) NotificationService.instance.registrar(uid);
   }
 
   @override

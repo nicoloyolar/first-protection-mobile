@@ -10,7 +10,8 @@
     "serve:device-api": "node index.js",
     "test:smoke": "node index.js --smoke-test",
     "test": "node --test test/*.test.js",
-    "test:emulator-smoke": "node test/emulator-smoke.js"
+    "test:emulator-smoke": "node test/emulator-smoke.js",
+    "test:rules-emulator": "node test/rules-emulator.js"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",

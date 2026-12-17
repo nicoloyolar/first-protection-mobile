@@ -21,6 +21,7 @@ const {
   buildTelemetryUpdates,
   compatibilityDeviceState,
   pickPendingCommand,
+  isDuplicateTelemetry,
 } = require("../index.js");
 
 let server;
@@ -173,11 +174,38 @@ test("telemetria: sequence repetido o menor se ignora sin pisar el estado mas nu
   await postTelemetry(deviceId, telemetryPayload({ sequence: 5, location: { lat: -36.8, lng: -73.0, speedKmh: 50 } }));
   assert.equal(memoryStore.devices.get(deviceId).velocidad, 50);
 
-  // Reintento tardio con sequence menor y un payload distinto: no debe
-  // sobreescribir el estado ya confirmado con sequence=5.
-  const res = await postTelemetry(deviceId, telemetryPayload({ sequence: 3, location: { lat: -36.8, lng: -73.0, speedKmh: 5 } }));
+  // Reintento tardio con sequence menor y un payload distinto (trae su
+  // timestamp original, mas viejo): no debe sobreescribir el estado ya
+  // confirmado con sequence=5.
+  const res = await postTelemetry(deviceId, telemetryPayload({ sequence: 3, timestamp: nowSec() - 30, location: { lat: -36.8, lng: -73.0, speedKmh: 5 } }));
   assert.equal(res.status, 200, "se responde ok igual, es idempotente para el dispositivo");
   assert.equal(memoryStore.devices.get(deviceId).velocidad, 50, "el payload duplicado/viejo no debe pisar el estado");
+});
+
+test("telemetria: un dispositivo reiniciado (sequence vuelve a 1 con hora actual) se acepta", async () => {
+  const deviceId = "TEST-SEQUENCE-REBOOT";
+
+  await postTelemetry(deviceId, telemetryPayload({ sequence: 500, timestamp: nowSec() - 60, location: { lat: -36.8, lng: -73.0, speedKmh: 50 } }));
+  assert.equal(memoryStore.devices.get(deviceId).velocidad, 50);
+
+  await postTelemetry(deviceId, telemetryPayload({ sequence: 1, timestamp: nowSec(), location: { lat: -36.8, lng: -73.0, speedKmh: 7 } }));
+  assert.equal(memoryStore.devices.get(deviceId).velocidad, 7, "tras el reinicio la telemetria nueva se procesa");
+
+  // Y la secuencia nueva sigue deduplicando normal desde ahi.
+  await postTelemetry(deviceId, telemetryPayload({ sequence: 2, timestamp: nowSec(), location: { lat: -36.8, lng: -73.0, speedKmh: 9 } }));
+  await postTelemetry(deviceId, telemetryPayload({ sequence: 1, timestamp: nowSec() - 5, location: { lat: -36.8, lng: -73.0, speedKmh: 99 } }));
+  assert.equal(memoryStore.devices.get(deviceId).velocidad, 9);
+});
+
+test("isDuplicateTelemetry: reintento vs reinicio", () => {
+  const last = { sequence: 10, timestamp: 1000 };
+  assert.equal(isDuplicateTelemetry(null, { sequence: 1, timestamp: 1 }), false, "primera telemetria");
+  assert.equal(isDuplicateTelemetry(last, { sequence: 11, timestamp: 900 }), false, "sequence mayor siempre pasa");
+  assert.equal(isDuplicateTelemetry(last, { sequence: 10, timestamp: 1000 }), true, "mismo payload repetido");
+  assert.equal(isDuplicateTelemetry(last, { sequence: 7, timestamp: 990 }), true, "reintento tardio");
+  assert.equal(isDuplicateTelemetry(last, { sequence: 1, timestamp: 1001 }), false, "reinicio del equipo");
+  assert.equal(isDuplicateTelemetry(last, { sequence: 3 }), true, "sin timestamp: criterio antiguo");
+  assert.equal(isDuplicateTelemetry({ sequence: 10, timestamp: NaN }, { sequence: 3, timestamp: 5000 }), true);
 });
 
 test("eventos: se acepta y se guarda en memoryStore con firma valida", async () => {
@@ -508,4 +536,51 @@ test("DEVICE_API_SKIP_SIGNATURE=true permite saltar la firma (solo pensado para 
   } finally {
     delete process.env.DEVICE_API_SKIP_SIGNATURE;
   }
+});
+
+// Notificaciones de seguridad (docs/plan-de-trabajo.md seccion 10, punto 0):
+// sin DB real, `memoryStore.notifications` registra lo que el backend
+// decidio notificar, para verificar que se decide en el lugar correcto.
+function notificationsFor(deviceId) {
+  return memoryStore.notifications.filter((n) => n.deviceId === deviceId);
+}
+
+test("notificaciones: evento de panico del dispositivo notifica, la telemetria rutinaria no", async () => {
+  const deviceId = "TEST-NOTIF-PANICO";
+  await postTelemetry(deviceId, telemetryPayload());
+  assert.equal(notificationsFor(deviceId).length, 0, "un heartbeat nunca debe notificar");
+
+  const payload = { type: "panicButtonPressed", severity: "critical", timestamp: nowSec() };
+  const bodyText = JSON.stringify(payload);
+  await fetch(`${baseUrl}/api/v1/devices/${deviceId}/events`, {
+    method: "POST",
+    headers: signedHeaders(deviceId, bodyText),
+    body: bodyText,
+  });
+
+  const sent = notificationsFor(deviceId);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "panicButtonPressed");
+  assert.equal(sent[0].source, "device");
+});
+
+test("notificaciones: el ACK de un actuador notifica el resultado", async () => {
+  const deviceId = "TEST-NOTIF-ACK";
+  const createRes = await fetch(`${baseUrl}/api/v1/devices/${deviceId}/commands`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target: "cortaCorriente", value: true }),
+  });
+  const created = await createRes.json();
+
+  const ackBodyText = JSON.stringify({ status: "executed" });
+  await fetch(`${baseUrl}/api/v1/devices/${deviceId}/commands/${created.command.commandId}/ack`, {
+    method: "POST",
+    headers: signedHeaders(deviceId, ackBodyText),
+    body: ackBodyText,
+  });
+
+  const sent = notificationsFor(deviceId);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, "Corte de corriente activado");
 });

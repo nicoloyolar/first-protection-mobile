@@ -247,6 +247,7 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           if (vCtrl.alertaAlejamiento) _buildAlertaAlejamiento(),
           if (vCtrl.alertaMovimientoArmado) _buildAlertaMovimientoArmado(),
           if (vCtrl.alertaGeocerca) _buildAlertaGeocerca(),
+          if (vCtrl.alertaSinSenal) _buildAlertaSinSenal(),
 
           Expanded(
             flex: 5,
@@ -729,6 +730,38 @@ class _ClientHomeScreenState extends State<ClientHomeScreen> {
           Expanded(
             child: Text(
               "Tu vehículo salió de la geocerca que configuraste",
+              style: GoogleFonts.roboto(
+                color: Colors.redAccent,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Aviso del watchdog del backend (functions/watchdog.js): el vehículo
+  /// está armado y el dispositivo dejó de reportar — puede ser solo falta de
+  /// cobertura, pero también desconexión o sabotaje del equipo.
+  Widget _buildAlertaSinSenal() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.red.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.signal_cellular_off_rounded, color: Colors.redAccent, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              "Sin señal del vehículo estando armado — posible desconexión",
               style: GoogleFonts.roboto(
                 color: Colors.redAccent,
                 fontSize: 12,

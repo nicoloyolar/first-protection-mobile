@@ -56,6 +56,49 @@ void main() {
       expect(estado.cortaCorriente, isTrue);
       expect(estado.humoActivo, isTrue);
     });
+
+    // securityAlerts lo escribe el backend (functions/security.js).
+    Map<String, dynamic> armado({Object? alertTimestamp = 1000}) => {
+      'systemMode': 'armed',
+      'armedAt': {'lat': -36.8, 'lng': -73.0, 'timestamp': 1000},
+      'geofence': {'enabled': true, 'centerLat': -36.8, 'centerLng': -73.0, 'radiusMeters': 500},
+      'securityAlerts': {
+        'armedMovement': {'active': true, 'armedAtTimestamp': alertTimestamp},
+        'geofence': {'active': true},
+        'silence': {'active': true, 'since': 1000},
+      },
+    };
+
+    test('muestra las alertas activas que decidio el backend', () {
+      final estado = EstadoDispositivo.fromMap('GPS-1', armado());
+
+      expect(estado.alertaMovimientoArmado, isTrue);
+      expect(estado.alertaGeocerca, isTrue);
+      expect(estado.alertaSinSenal, isTrue);
+    });
+
+    test('ignora la alerta de movimiento de un armado anterior', () {
+      final estado = EstadoDispositivo.fromMap('GPS-1', armado(alertTimestamp: 999));
+
+      expect(estado.alertaMovimientoArmado, isFalse);
+    });
+
+    test('desarmado no muestra alertas de armado aunque queden guardadas', () {
+      final data = armado()..['systemMode'] = 'normal';
+      final estado = EstadoDispositivo.fromMap('GPS-1', data);
+
+      expect(estado.alertaMovimientoArmado, isFalse);
+      expect(estado.alertaSinSenal, isFalse);
+      expect(estado.alertaGeocerca, isTrue, reason: 'la geocerca no depende del armado');
+    });
+
+    test('sin securityAlerts no hay alertas', () {
+      final estado = EstadoDispositivo.fromMap('GPS-1', {'systemMode': 'armed'});
+
+      expect(estado.alertaMovimientoArmado, isFalse);
+      expect(estado.alertaGeocerca, isFalse);
+      expect(estado.alertaSinSenal, isFalse);
+    });
   });
 
   group('AppUserProfile', () {

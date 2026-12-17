@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:first_protection/core/models/app_user_profile.dart';
 import 'package:first_protection/core/services/database_service.dart';
+import 'package:first_protection/core/services/notification_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -98,6 +99,8 @@ class AuthService {
   }
 
   Future<void> logout() async {
+    // Antes del signOut: borrar el token requiere estar autenticado.
+    await NotificationService.instance.desregistrar();
     await _auth.signOut();
   }
 }

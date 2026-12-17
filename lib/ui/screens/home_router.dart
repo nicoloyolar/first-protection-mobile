@@ -3,6 +3,7 @@ import 'package:first_protection/ui/screens/client/no_device_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../core/controllers/vehiculo_controller.dart';
+import '../../core/services/notification_service.dart';
 import 'package:provider/provider.dart';
 
 class HomeRouter extends StatefulWidget {
@@ -22,6 +23,7 @@ class _HomeRouterState extends State<HomeRouter> {
         final vCtrl = Provider.of<VehiculoController>(context, listen: false);
         vCtrl.cargarFlota(user.uid);
         vCtrl.iniciarSeguimientoUsuario(user.uid);
+        NotificationService.instance.registrar(user.uid);
       }
     });
   }

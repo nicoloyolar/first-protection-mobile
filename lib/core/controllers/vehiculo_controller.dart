@@ -13,10 +13,9 @@ import '../services/live_location_service.dart';
 const double _carjackingDistanceMeters = 80;
 const double _carjackingSpeedKmh = 8;
 
-/// Umbrales del modo estacionado/armado, ver docs/physical-device-
-/// integration.md sección "Modos Del Sistema" y "Cercania Usuario-
-/// Vehiculo" (`armedRadiusMeters`: 80 a 150 sugerido).
-const double _armedRadiusMeters = 100;
+/// No se permite armar en movimiento, ver docs/physical-device-
+/// integration.md sección "Modos Del Sistema". El radio de "se movió
+/// estando armado" lo aplica el backend (functions/security.js).
 const double _maxSpeedKmhToArm = 5;
 
 class VehiculoController extends ChangeNotifier {
@@ -37,8 +36,14 @@ class VehiculoController extends ChangeNotifier {
   double? distanciaAlVehiculoMetros;
   bool alertaAlejamiento = false;
   bool permisoUbicacionDenegado = false;
-  bool alertaMovimientoArmado = false;
-  bool alertaGeocerca = false;
+
+  /// Alertas que detecta el backend con cada telemetría (ver
+  /// functions/security.js y watchdog.js) y que también llegan como
+  /// notificación push. Antes las calculaba esta clase, y solo funcionaban
+  /// con la app abierta.
+  bool get alertaMovimientoArmado => estadoActual?.alertaMovimientoArmado ?? false;
+  bool get alertaGeocerca => estadoActual?.alertaGeocerca ?? false;
+  bool get alertaSinSenal => estadoActual?.alertaSinSenal ?? false;
 
   bool get tieneVehiculos => listaVehiculos.isNotEmpty;
 
@@ -97,8 +102,6 @@ class VehiculoController extends ChangeNotifier {
             if (estadoActual == nuevoEstado) return;
             estadoActual = nuevoEstado;
             _evaluarCercania();
-            _evaluarModoArmado();
-            _evaluarGeocerca();
             notifyListeners();
           },
           onError: (error) {
@@ -131,79 +134,7 @@ class VehiculoController extends ChangeNotifier {
       lat: armar ? estado.latitud : null,
       lng: armar ? estado.longitud : null,
     );
-    alertaMovimientoArmado = false;
     return null;
-  }
-
-  /// Heurística de "vehiculoSeMovioEstandoArmado" (ver
-  /// docs/physical-device-integration.md): si el vehículo está armado y se
-  /// aleja más de `_armedRadiusMeters` del punto donde se armó, es una señal
-  /// de que se movió sin que el dueño lo autorizara (robo, remolque, etc).
-  /// Igual que `_evaluarCercania`, solo dispara la alerta en la transición
-  /// para no inundar `eventos/` mientras la condición se mantiene.
-  void _evaluarModoArmado() {
-    final estado = estadoActual;
-    final vehiculo = vehiculoSeleccionado;
-
-    if (estado == null || !estado.armado || estado.armedAtLat == null || estado.armedAtLng == null) {
-      alertaMovimientoArmado = false;
-      return;
-    }
-
-    final distancia = _locationService.distanciaEnMetros(
-      latA: estado.latitud,
-      lngA: estado.longitud,
-      latB: estado.armedAtLat!,
-      lngB: estado.armedAtLng!,
-    );
-
-    final seMovio = distancia >= _armedRadiusMeters;
-
-    if (seMovio && !alertaMovimientoArmado && vehiculo != null && _uid != null) {
-      _dbService.registrarAlertaModoArmado(
-        idDispositivo: vehiculo.idDispositivo,
-        actorUid: _uid!,
-        distanciaMetros: distancia,
-      );
-    }
-    alertaMovimientoArmado = seMovio;
-  }
-
-  /// Geocerca: zona fija configurable por el usuario (ver
-  /// docs/plan-de-trabajo.md Pista A), independiente del modo armado y de
-  /// la ubicación del teléfono. Se evalúa siempre que está activa, sin
-  /// requerir que el usuario haya armado el sistema.
-  void _evaluarGeocerca() {
-    final estado = estadoActual;
-    final vehiculo = vehiculoSeleccionado;
-
-    if (estado == null ||
-        !estado.geofenceEnabled ||
-        estado.geofenceCenterLat == null ||
-        estado.geofenceCenterLng == null ||
-        estado.geofenceRadiusMeters == null) {
-      alertaGeocerca = false;
-      return;
-    }
-
-    final distancia = _locationService.distanciaEnMetros(
-      latA: estado.latitud,
-      lngA: estado.longitud,
-      latB: estado.geofenceCenterLat!,
-      lngB: estado.geofenceCenterLng!,
-    );
-
-    final fueraDeZona = distancia > estado.geofenceRadiusMeters!;
-
-    if (fueraDeZona && !alertaGeocerca && vehiculo != null && _uid != null) {
-      _dbService.registrarAlertaGeocerca(
-        idDispositivo: vehiculo.idDispositivo,
-        actorUid: _uid!,
-        distanciaMetros: distancia,
-        radioMetros: estado.geofenceRadiusMeters!,
-      );
-    }
-    alertaGeocerca = fueraDeZona;
   }
 
   /// Pide permiso de ubicación y empieza a escuchar la posición del

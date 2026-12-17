@@ -98,6 +98,29 @@ Principios del diseño:
   timestamp}` o borrarse. No requiere ACK del dispositivo porque no es un
   actuador físico — es una bandera de monitoreo (2026-08-12).
 
+### Agregado 2026-09-23 (traído al repo el 2026-12-16)
+
+Estas reglas se desplegaron a producción el 2026-09-23 desde otra máquina
+sin llegar al repo; el 2026-12-16 se copiaron tal cual desde producción.
+
+- **Dueño de un vehículo ya vinculado.** Antes, cualquier usuario autenticado
+  podía reescribir `vehicles_meta/{id}` (y luego `dispositivos/{id}/
+  idPropietario`) poniendo su propio uid: es decir, adueñarse del vehículo
+  de otro. Ahora un cliente solo puede crear el vínculo si no existe, o
+  editarlo si ya es suyo.
+- **`usuarios/{uid}/fcmTokens/{token}`**: cada usuario escribe solo sus
+  propios tokens de notificación (`{token, platform, updatedAt}`).
+- **`notifications_log/{deviceId}`**: registro de cada notificación de
+  seguridad enviada. Lo lee el staff o el dueño; lo escribe solo el backend.
+- **`command_watch`**: índice interno del watchdog (comandos sin ACK). Sin
+  reglas de lectura/escritura: solo el backend lo usa.
+- **Índices** `.indexOn` en `usuarios` (`role`, para encontrar al staff a
+  notificar), `dispositivos` (`systemMode`, para el watchdog de armados) y
+  `command_watch` (`expiresAt`).
+
+Pruebas automatizadas: `functions/test/rules-emulator.js`, corre en el CI
+contra el emulador de RTDB.
+
 ## Qué NO Cubre Todavía (simplificaciones a propósito, alcance MVP)
 
 - **Sin aislación por `organizationId`.** El modelo de datos ya soporta
@@ -109,11 +132,6 @@ Principios del diseño:
   ejemplo, no se valida que `patente` tenga el formato chileno correcto a
   nivel de reglas). Se priorizó asegurar el límite de seguridad importante
   (quién puede tocar qué) sobre la validación exhaustiva de forma de datos.
-- **Sin probar contra el emulador de Firebase todavía.** Se verificó la
-  sintaxis JSON y se revisó a mano cada flujo de escritura del código
-  (`database_service.dart`, pantallas de admin y móvil) contra las reglas,
-  pero no hay corrida automatizada en `firebase emulators:start` que lo
-  confirme. Recomendado antes de una demo con datos reales.
 
 ## Cómo Desplegar
 

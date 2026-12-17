@@ -39,6 +39,14 @@ class EstadoDispositivo {
   /// Rumbo en grados (`location.heading`); solo llega con fix.
   final double? heading;
 
+  /// Alertas de seguridad que decide el backend (`securityAlerts`, ver
+  /// functions/security.js): movimiento estando armado, salida de geocerca
+  /// y silencio estando armado. Las calcula el servidor con cada telemetría,
+  /// así que funcionan aunque la app esté cerrada; la app solo las muestra.
+  final bool alertaMovimientoArmado;
+  final bool alertaGeocerca;
+  final bool alertaSinSenal;
+
   EstadoDispositivo({
     required this.idDispositivo,
     required this.ultimaActualizacion,
@@ -60,6 +68,9 @@ class EstadoDispositivo {
     this.geofenceRadiusMeters,
     this.gpsFix = true,
     this.heading,
+    this.alertaMovimientoArmado = false,
+    this.alertaGeocerca = false,
+    this.alertaSinSenal = false,
   });
 
   factory EstadoDispositivo.fromMap(
@@ -75,6 +86,11 @@ class EstadoDispositivo {
     final location = data['location'] is Map
         ? Map<dynamic, dynamic>.from(data['location'] as Map)
         : const <dynamic, dynamic>{};
+    final alerts = _asMap(data['securityAlerts']);
+    final armedMovement = _asMap(alerts['armedMovement']);
+    final geofenceAlert = _asMap(alerts['geofence']);
+    final silence = _asMap(alerts['silence']);
+    final armado = data['systemMode']?.toString() == 'armed';
 
     return EstadoDispositivo(
       idDispositivo: idDispositivo,
@@ -105,8 +121,23 @@ class EstadoDispositivo {
       heading: location['heading'] is num
           ? (location['heading'] as num).toDouble()
           : null,
+      // La alerta guarda el `timestamp` del armado que la disparó: si el
+      // dueño desarmó y volvió a armar, la alerta vieja no se muestra
+      // mientras llega la siguiente telemetría (que la reinicia).
+      alertaMovimientoArmado:
+          armado &&
+          armedMovement['active'] == true &&
+          armedAt != null &&
+          _asInt(armedMovement['armedAtTimestamp']) == _asInt(armedAt['timestamp']),
+      alertaGeocerca:
+          geofence?['enabled'] == true && geofenceAlert['active'] == true,
+      alertaSinSenal: armado && silence['active'] == true,
     );
   }
+
+  static Map<dynamic, dynamic> _asMap(dynamic value) => value is Map
+      ? Map<dynamic, dynamic>.from(value)
+      : const <dynamic, dynamic>{};
 
   @override
   bool operator ==(Object other) {
@@ -130,7 +161,10 @@ class EstadoDispositivo {
         other.geofenceCenterLng == geofenceCenterLng &&
         other.geofenceRadiusMeters == geofenceRadiusMeters &&
         other.gpsFix == gpsFix &&
-        other.heading == heading;
+        other.heading == heading &&
+        other.alertaMovimientoArmado == alertaMovimientoArmado &&
+        other.alertaGeocerca == alertaGeocerca &&
+        other.alertaSinSenal == alertaSinSenal;
   }
 
   @override
@@ -156,6 +190,9 @@ class EstadoDispositivo {
       geofenceRadiusMeters,
       gpsFix,
       heading,
+      alertaMovimientoArmado,
+      alertaGeocerca,
+      alertaSinSenal,
     ),
   );
 

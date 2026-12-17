@@ -333,45 +333,9 @@ class DatabaseService {
     });
   }
 
-  Future<void> registrarAlertaGeocerca({
-    required String idDispositivo,
-    required String actorUid,
-    required double distanciaMetros,
-    required double radioMetros,
-  }) async {
-    await _db.update({
-      'eventos/$idDispositivo/${_db.push().key}': {
-        'tipo': 'geocercaSobrepasada',
-        'distanciaMetros': distanciaMetros,
-        'radioMetros': radioMetros,
-        'actorUid': actorUid,
-        'actorRole': 'client',
-        'timestamp': ServerValue.timestamp,
-      },
-    });
-  }
-
-  /// Registra que el vehículo se movió más de lo esperado estando armado
-  /// (posible robo/remolque de un vehículo que se dejó estacionado). Ver
-  /// docs/physical-device-integration.md, "Cercania Usuario-Vehiculo".
-  /// Reutiliza el nombre del `DeviceEventType.vehicleMovedWhileArmed` ya
-  /// existente para que el formatter compartido lo reconozca igual que si
-  /// viniera del dispositivo físico.
-  Future<void> registrarAlertaModoArmado({
-    required String idDispositivo,
-    required String actorUid,
-    required double distanciaMetros,
-  }) async {
-    await _db.update({
-      'eventos/$idDispositivo/${_db.push().key}': {
-        'tipo': 'vehicleMovedWhileArmed',
-        'distanciaMetros': distanciaMetros,
-        'actorUid': actorUid,
-        'actorRole': 'client',
-        'timestamp': ServerValue.timestamp,
-      },
-    });
-  }
+  // `geocercaSobrepasada` y `vehicleMovedWhileArmed` ya no los escribe la
+  // app: los detecta el backend con cada telemetría (functions/security.js)
+  // y los registra en `eventos/` con `actorRole: system`.
 
   Future<void> actualizarEstadoMando(
     String idDispositivo,
