@@ -2,7 +2,29 @@
 
 Documento vivo para ordenar el trabajo pendiente en todos los frentes (app móvil, panel web, backend/seguridad y hardware). Base para la conversación con el cliente. Se actualiza a medida que se sume documentación adicional o cambien prioridades.
 
-Última actualización: 2026-12-16 (se recuperó el sistema de notificaciones de seguridad desplegado el 2026-09-23 sin commitear, ver abajo).
+Última actualización: 2026-12-17 (traspaso al otro equipo; ver "Próxima Sesión").
+
+### Próxima Sesión (desde el otro equipo, 2026-12-18)
+
+**Al empezar**: `git pull`; `cd functions && npm install`; `flutter pub get`.
+
+**Probar lo desplegado** (este equipo no tiene SDK de Android, el otro sí):
+1. Compilar e instalar la app Android, entrar con la cuenta cliente de prueba y aceptar el permiso de notificaciones (registra el token FCM).
+2. Abrir el panel web (https://first-protection.web.app) con la cuenta admin y aceptar el permiso del navegador.
+3. Con `scripts/stm_serial_bridge.py` corriendo, apretar el botón azul de la placa (pánico): debe llegar notificación al teléfono y al panel. Revisar `notifications_log/GPS-NUCLEO01`.
+
+**CI**: el 2026-12-17 se fijó Java 25 (lo exige firebase-tools 16) y Flutter 3.44.7 (con `stable` a secas, Flutter 3.50 rompía `flutter analyze`). Si se actualiza Flutter en local, actualizar `flutter-version` en `.github/workflows/ci.yml` y arreglar los lints nuevos.
+
+**Desarrollo posible sin hardware nuevo** (orden sugerido):
+1. **Aviso duplicado de movimiento estando armado**: hoy llega un aviso por el evento del firmware y otro por la detección del servidor (`functions/security.js`). Dejar uno solo (deduplicar en `notifications.js` por dispositivo + tipo + armado).
+2. **Historial de alertas en la app y el panel**: `notifications_log/{deviceId}` ya existe y las reglas dejan leerlo al dueño y al staff; falta la pantalla.
+3. **Secreto por dispositivo**: hoy todas las placas firman con `DEVICE_SIM_SECRET`. Pasar a un secreto por `deviceId` (alta desde el panel, guardado solo en backend) y ajustar el firmware/puente para leerlo de configuración.
+4. **Driver del módem A7670 en el firmware** (comandos AT, HTTP POST firmado) escrito contra la hoja de datos, con el mismo contrato que usa hoy el puente serial; se prueba cuando llegue el módulo.
+5. **Restringir las claves de Google Maps** (consola de Google Cloud: por app Android/SHA-1 y por dominio del panel).
+6. **Actualizar `firebase-functions` a v7** (el emulador avisa que la v6 está desactualizada) con los tests como red.
+7. **iOS**: subir la clave APNs a Firebase si va a haber clientes con iPhone.
+
+**Antes de clientes reales**: eliminar las cuentas de prueba (admin `nicolas.iloyolar@…` y `cliente.prueba@first-protection.cl`) y cerrar con el cliente la política de corte de corriente y los mensajes de voz.
 
 ### Actualización 2026-12-16 — Notificaciones De Seguridad Recuperadas
 
